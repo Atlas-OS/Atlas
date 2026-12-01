@@ -214,7 +214,7 @@ An ISO that left the choice until after sign-in asks it unfolded, and updating w
 - **Your choices** asks every question on one screen (Defender, processor protections, updates and the keyboard), a card each with the question as its title (`src/model/options.rs`).
   The package's default answers stay chosen; only the other answers say, in one line, what they cost.
 - While the screen asks about Defender, processor protections or updates, one line at the top says the Atlas folder can change them later.
-- The optional extras go at the bottom, folded into one card that says how many are ticked, with **Show** to unfold them.
+- The optional extras go at the bottom, in one card that starts unfolded in each new flow; **Hide** folds it to a line that says how many are ticked, and **Show** unfolds it again.
   A page that depends on an option comes after the page that offers it, so the browser picker comes after the apps.
 - Atlas answers the keyboard question itself when Windows has one keyboard layout (`src/services/keyboard_layouts.rs`), with **No, I use one keyboard layout**, and doesn't ask it.
   It reads the layouts again as Your choices opens, and asks when Windows can't list them, before the desktop exists, and in Windows that an Atlas ISO has just installed, whose choices were made with the ISO.
