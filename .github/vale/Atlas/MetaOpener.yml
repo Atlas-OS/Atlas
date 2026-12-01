@@ -1,0 +1,11 @@
+# docs/style.md: open every page with its main fact or task. A sentence about the page
+# itself repeats the title and pushes the answer down.
+extends: existence
+message: "'%s' talks about the page; open with its main fact or task instead."
+link: https://github.com/Atlas-OS/Atlas/blob/main/docs/style.md#page-structure
+level: warning
+ignorecase: false
+tokens:
+  - 'This (?:page|guide|section|article|document) (?:explains|covers|lists|describes|tells you|shows|helps|offers|compares|sets|is for|walks you|contains|summari[sz]es)'
+  - 'Answers (?:to|about) (?:common )?questions'
+  - 'In this (?:page|guide|section|article)'

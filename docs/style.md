@@ -1,6 +1,6 @@
 # Writing style
 
-This page sets the house style for Atlas documentation, READMEs, code comments and commit messages.
+Atlas documentation, READMEs, code comments and commit messages follow this house style.
 Interface copy in Atlas Manager follows the [app writing guide](../app/docs/writing.md), which shares the terms below.
 
 ## Language
@@ -74,12 +74,15 @@ Name each Atlas Manager page the way the app does, in bold: the **Get ready** pa
 
 ## Page structure
 
-- Open every page with one or two sentences that say what it covers and who it's for.
+- Open every page with its main fact or task, in one or two sentences.
+  Say who it's for only when the title doesn't, as in "Use this guide if Atlas Manager says …".
+  Don't open with a sentence about the page itself, such as "This page explains …"; readers already have the title.
 - Use one H1, and don't skip heading levels.
 - Write headings in sentence case, without emoji.
 - Give each page one job: a tutorial, a how-to guide, a reference or an explanation.
   Link between them instead of mixing them.
 - Put each fact in one place and link to it from elsewhere.
+  A page that needs the fact gives it in one clause with the link, rather than a link alone.
 
 ## Markdown
 
