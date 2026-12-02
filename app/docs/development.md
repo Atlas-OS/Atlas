@@ -28,7 +28,7 @@ cargo test --locked
 - The installer tests start Windows PowerShell 5.1 against harmless stub scripts in a temporary folder; nothing is installed.
 - The catalog gate checks every catalog and every `t!` call; run it alone with `cargo test --bin AtlasManager catalog_checks` ([languages](i18n.md)).
 
-The Pester tests for the scripts in `tools/` run under PowerShell 7 with Pester 5.7.1:
+The Pester tests for the scripts in `tools/` run under PowerShell 7 with Pester 6.2.0:
 
 ```powershell
 Invoke-Pester tools/tests

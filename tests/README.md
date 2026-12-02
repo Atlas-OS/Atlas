@@ -35,17 +35,17 @@ Keep shared host setup in this file, not in individual test files.
 ## Run one test file
 
 Run a test file on its own host, from the repository root.
-Install Pester 5 for that host first: Windows PowerShell 5.1 includes only Pester 3, which can't run these tests.
+Install Pester 6 for that host first: Windows PowerShell 5.1 includes only Pester 3, which can't run these tests.
 Use Windows PowerShell 5.1 for an `Atlas.<Area>.Tests.ps1` file.
 
 ```powershell
-powershell -NoProfile -Command "Import-Module Pester -MinimumVersion 5.0 -ErrorAction Stop; Invoke-Pester -Path tests/Atlas.Registry.Tests.ps1 -Output Detailed"
+powershell -NoProfile -Command "Import-Module Pester -MinimumVersion 6.0 -ErrorAction Stop; Invoke-Pester -Path tests/Atlas.Registry.Tests.ps1 -Output Detailed"
 ```
 
 Use PowerShell 7 for the build tests.
 
 ```powershell
-pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 5.0 -ErrorAction Stop; Invoke-Pester -Path tests/AtlasBuild.Tests.ps1 -Output Detailed"
+pwsh -NoProfile -Command "Import-Module Pester -MinimumVersion 6.0 -ErrorAction Stop; Invoke-Pester -Path tests/AtlasBuild.Tests.ps1 -Output Detailed"
 ```
 
 Run tests unelevated; the testing guide explains how they keep a development PC unchanged.

@@ -76,14 +76,14 @@ jobs:
         shell: pwsh
         run: |
           # Pinned for reproducible results
-          if (-not (Get-Module -ListAvailable Pester | Where-Object Version -eq '5.7.1')) {
-              Install-Module -Name Pester -RequiredVersion 5.7.1 -Force -Scope CurrentUser
+          if (-not (Get-Module -ListAvailable Pester | Where-Object Version -eq '6.2.0')) {
+              Install-Module -Name Pester -RequiredVersion 6.2.0 -Force -Scope CurrentUser
           }
 
       - name: Test PowerShell 7 build tooling
         shell: pwsh
         run: |
-          Import-Module Pester -RequiredVersion 5.7.1
+          Import-Module Pester -RequiredVersion 6.2.0
           $config = New-PesterConfiguration
           $config.Run.Path = @('tests\AtlasBuild.Tests.ps1', 'app\tools\tests')
           $config.Run.Exit = $true
@@ -95,14 +95,14 @@ jobs:
         run: |
           # Pinned for reproducible results; -SkipPublisherCheck because the inbox
           # Pester 3.4 signature differs from the gallery module's.
-          if (-not (Get-Module -ListAvailable Pester | Where-Object Version -eq '5.7.1')) {
-              Install-Module -Name Pester -RequiredVersion 5.7.1 -Force -Scope CurrentUser -SkipPublisherCheck
+          if (-not (Get-Module -ListAvailable Pester | Where-Object Version -eq '6.2.0')) {
+              Install-Module -Name Pester -RequiredVersion 6.2.0 -Force -Scope CurrentUser -SkipPublisherCheck
           }
 
       - name: Test the Windows PowerShell 5.1 scripts
         shell: powershell
         run: |
-          Import-Module Pester -RequiredVersion 5.7.1
+          Import-Module Pester -RequiredVersion 6.2.0
           $config = New-PesterConfiguration
           $config.Run.Path = 'tests'
           $config.Run.ExcludePath = (Resolve-Path 'tests\AtlasBuild.Tests.ps1').Path

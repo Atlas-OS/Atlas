@@ -5,7 +5,7 @@ It covers the automated checks for the Windows PowerShell scripts that run on us
 Run the commands from the repository root.
 
 The Windows PowerShell tests need Windows PowerShell 5.1, and the build tools and build tests need PowerShell 7.
-Install Pester 5.7.1 in both hosts and PSScriptAnalyzer 1.25.0 in PowerShell 7, the versions `.github/workflows/test.yml` and `lint.yml` pin.
+Install Pester 6.2.0 in both hosts and PSScriptAnalyzer 1.25.0 in PowerShell 7, the versions `.github/workflows/test.yml` and `lint.yml` pin.
 The inbox Pester 3 is too old.
 
 Run unit tests unelevated; they use mocks, temporary files and scratch HKCU keys.
@@ -44,7 +44,7 @@ CI parses every `.ps1`, `.psm1` and `.psd1` under `package` and `app/resources` 
 Run the Windows PowerShell tests in Windows PowerShell 5.1 (`powershell.exe -NoProfile`):
 
 ```powershell
-Import-Module Pester -RequiredVersion 5.7.1
+Import-Module Pester -RequiredVersion 6.2.0
 $config = New-PesterConfiguration
 $config.Run.Path = @(Get-ChildItem tests -Filter '*.Tests.ps1' |
     Where-Object Name -ne 'AtlasBuild.Tests.ps1' |
@@ -56,7 +56,7 @@ Invoke-Pester -Configuration $config
 Run the build tests in PowerShell 7 (`pwsh -NoProfile`):
 
 ```powershell
-Import-Module Pester -RequiredVersion 5.7.1
+Import-Module Pester -RequiredVersion 6.2.0
 $config = New-PesterConfiguration
 $config.Run.Path = @('tests/AtlasBuild.Tests.ps1', 'app/tools/tests')
 $config.Run.Exit = $true
