@@ -120,7 +120,7 @@ tools/
 ├─ release/                          the Linux cross-build setup and tester bundles
 ├─ sxsc/                             CBS package sources
 └─ timer/                            source build of the timer utilities in the Atlas package
-tests/                               Pester 5 suites; the Windows PowerShell tests run under 5.1
+tests/                               Pester 6 suites; the Windows PowerShell tests run under 5.1
 docs/
 ```
 
