@@ -14,7 +14,7 @@ use super::tooltip::{self, TooltipState};
 use super::typography::{CAPTION_SIZE, cap_center_offset};
 use super::{ClickHandler, Icon, Typography, focus_ring, icon_sized, on_activate, pointer_hover};
 use crate::t;
-use crate::theme::{ActiveTheme, FONT_ICONS, FONT_TEXT};
+use crate::theme::{ActiveTheme, FONT_TEXT, icon_font};
 
 /// The title bar's height, which popups keep clear of.
 pub const TITLE_BAR_HEIGHT: f32 = 32.;
@@ -127,7 +127,7 @@ impl RenderOnce for TitleBar {
                 div()
                     .flex()
                     .h_full()
-                    .font_family(FONT_ICONS)
+                    .font_family(icon_font())
                     .child(CaptionButton::Minimize)
                     .child(if window.is_maximized() {
                         CaptionButton::Restore

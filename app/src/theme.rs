@@ -8,6 +8,8 @@
 //! instead, and the Ease of Access text size and animation preferences are
 //! carried here so every control can honour them.
 
+use std::sync::OnceLock;
+
 use gpui::{App, Font, FontFeatures, FontStyle, FontWeight, Global, Hsla, Rgba, WindowAppearance, rgb};
 
 use crate::i18n::Localization;
@@ -16,7 +18,11 @@ use crate::services::system::{AccessibilityPreferences, SystemColors};
 
 pub const FONT_TEXT: &str = "Segoe UI Variable Text";
 pub const FONT_DISPLAY: &str = "Segoe UI Variable Display";
+/// The icon font on Windows 11. Windows 10 doesn't ship it.
 pub const FONT_ICONS: &str = "Segoe Fluent Icons";
+/// The icon font Windows 10 ships. It has the same code points for every
+/// glyph Atlas Manager draws.
+pub const FONT_ICONS_LEGACY: &str = "Segoe MDL2 Assets";
 pub const FONT_MONO: &str = "Cascadia Mono";
 
 /// [`FONT_TEXT`] with the current language's script fallbacks. Families set
@@ -31,6 +37,25 @@ pub fn text_font(cx: &App) -> Font {
         weight: FontWeight::NORMAL,
         style: FontStyle::Normal,
     }
+}
+
+static ICON_FONT: OnceLock<&'static str> = OnceLock::new();
+
+/// Picks the icon font from the installed fonts. Call it once at start-up,
+/// before the first window draws.
+pub fn init_icon_font(cx: &App) {
+    ICON_FONT.get_or_init(|| pick_icon_font(&cx.text_system().all_font_names()));
+}
+
+/// The icon font to draw with: [`FONT_ICONS`] when installed, otherwise
+/// [`FONT_ICONS_LEGACY`]. With neither, every icon draws as an empty box.
+pub fn icon_font() -> &'static str {
+    ICON_FONT.get().copied().unwrap_or(FONT_ICONS)
+}
+
+fn pick_icon_font(installed: &[String]) -> &'static str {
+    let has = |family: &str| installed.iter().any(|name| name.eq_ignore_ascii_case(family));
+    if !has(FONT_ICONS) && has(FONT_ICONS_LEGACY) { FONT_ICONS_LEGACY } else { FONT_ICONS }
 }
 
 /// Brand blue from the website and logo. Used for artwork; control fills use
@@ -684,5 +709,36 @@ mod tests {
         // #767676 is the lightest grey that clears AA on white.
         let ratio = contrast_ratio(c(0x767676), c(0xFFFFFF), c(0xFFFFFF));
         assert!((ratio - 4.54).abs() < 0.01, "{ratio}");
+    }
+}
+
+#[cfg(test)]
+mod icon_font_tests {
+    use super::*;
+
+    fn fonts(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn windows_11_uses_segoe_fluent_icons() {
+        let installed = fonts(&["Segoe Fluent Icons", "Segoe MDL2 Assets", "Segoe UI"]);
+        assert_eq!(pick_icon_font(&installed), FONT_ICONS);
+    }
+
+    #[test]
+    fn windows_10_falls_back_to_segoe_mdl2_assets() {
+        let installed = fonts(&["Segoe MDL2 Assets", "Segoe UI"]);
+        assert_eq!(pick_icon_font(&installed), FONT_ICONS_LEGACY);
+    }
+
+    #[test]
+    fn family_names_match_without_regard_to_case() {
+        assert_eq!(pick_icon_font(&fonts(&["segoe mdl2 assets"])), FONT_ICONS_LEGACY);
+    }
+
+    #[test]
+    fn keeps_the_primary_name_when_neither_font_is_found() {
+        assert_eq!(pick_icon_font(&fonts(&["Segoe UI"])), FONT_ICONS);
     }
 }
