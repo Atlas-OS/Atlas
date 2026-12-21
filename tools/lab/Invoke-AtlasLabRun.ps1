@@ -194,6 +194,7 @@ function Wait-GuestSession {
 
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
+        $session = $null
         try {
             $session = New-PSSession -VMName $Name -Credential $GuestCredential -ErrorAction Stop
             $ready = Invoke-Command -Session $session -ScriptBlock {
@@ -202,11 +203,15 @@ function Wait-GuestSession {
             if ($ready) {
                 return $session
             }
-            Remove-PSSession -Session $session
         }
         catch {
-            Start-Sleep -Seconds 5
+            # Fall through to remove the session and wait.
+            $null = $_
         }
+        if ($session) {
+            Remove-PSSession -Session $session -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Seconds 5
     }
     throw "The guest '$Name' did not accept a PowerShell Direct session within $TimeoutSeconds seconds."
 }
