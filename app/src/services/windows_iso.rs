@@ -8,6 +8,8 @@ use serde_json::Value;
 
 const API: &str = "https://atlasos.net/api/ms-iso";
 const MAX_ISO_BYTES: u64 = 32 * 1024 * 1024 * 1024;
+/// Room to keep free beyond the ISO itself, so the download doesn't fill the volume.
+const FREE_SPACE_MARGIN: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct Language {
@@ -98,7 +100,29 @@ pub fn download(
     ensure!(response.status().as_u16() == 200, "Unexpected ISO response");
     let size: u64 = response.headers().get("content-length").context("No ISO size")?.to_str()?.parse()?;
     ensure!((32774..=MAX_ISO_BYTES).contains(&size), "Invalid ISO size");
+    ensure_room(free_space(path.parent().context("Missing download directory")?), size)?;
     save_iso(response.body_mut().as_reader(), path, size, cancelled, progress)
+}
+
+/// Fails before the transfer starts when the volume can't hold the ISO, instead
+/// of after many minutes of downloading. An unknown amount of free space
+/// doesn't stop the transfer.
+fn ensure_room(free: Option<u64>, size: u64) -> Result<()> {
+    if let Some(free) = free {
+        ensure!(free >= size.saturating_add(FREE_SPACE_MARGIN), "Not enough free space for the ISO");
+    }
+    Ok(())
+}
+
+/// The bytes free for this user on the volume that holds `folder`.
+fn free_space(folder: &Path) -> Option<u64> {
+    use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    use windows::core::{HSTRING, PCWSTR};
+    let path = HSTRING::from(folder.as_os_str());
+    let mut free = 0u64;
+    // SAFETY: a NUL-terminated path and an out parameter.
+    unsafe { GetDiskFreeSpaceExW(PCWSTR(path.as_ptr()), Some(&mut free), None, None) }.ok()?;
+    Some(free)
 }
 
 fn save_iso(
@@ -167,6 +191,15 @@ mod tests {
         save_iso(&source[..], &dest, size, || false, |_, _| {}).unwrap();
         assert!(save_iso(&different[..], &dest, size, || false, |_, _| {}).is_err());
         assert_eq!(std::fs::read(dest).unwrap(), source);
+    }
+
+    #[test]
+    fn refuses_a_download_the_volume_cannot_hold() {
+        let size = 5 * 1024 * 1024 * 1024;
+        assert!(ensure_room(Some(size), size).is_err());
+        assert!(ensure_room(Some(size + FREE_SPACE_MARGIN - 1), size).is_err());
+        assert!(ensure_room(Some(size + FREE_SPACE_MARGIN), size).is_ok());
+        assert!(ensure_room(None, size).is_ok());
     }
 
     #[test]
