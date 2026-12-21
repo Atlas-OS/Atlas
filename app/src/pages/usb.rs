@@ -72,7 +72,7 @@ enum IsoProblem {
     Unsupported,
     /// The ISO or Atlas Manager is on a network location or in a linked folder.
     Location,
-    /// Too little space on the Windows drive to split its large image.
+    /// Too little space on any internal drive to split its large image.
     WorkingSpace,
     /// The check failed some other way, such as a damaged ISO.
     Unreadable,
@@ -640,7 +640,7 @@ impl UsbPage {
             self.devices = Some(devices);
             self.start_list(cx);
         }
-        // Space freed on the Windows drive is noticed without asking.
+        // Space freed on a drive is noticed without asking.
         self.polls += 1;
         if self.check == IsoCheck::Failed(IsoProblem::WorkingSpace)
             && self.polls.is_multiple_of(SPACE_RECHECK_POLLS)

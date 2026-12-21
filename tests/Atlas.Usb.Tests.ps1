@@ -4,7 +4,7 @@ BeforeAll {
     $errors = $null
     $ast = [Management.Automation.Language.Parser]::ParseFile($script:UsbScript,[ref]$null,[ref]$errors)
     if ($errors) { throw ($errors | Out-String) }
-    foreach ($name in @('Fail','Read-AtlasUsbRequest','Get-AtlasUsbIdentity','Test-AtlasUsbCandidate','Test-AtlasUsbDisk','Assert-AtlasUsbIdentity','Assert-AtlasUsbPaths','Assert-AtlasUsbContinue','Write-AtlasUsbProgress','Write-AtlasUsbFileBuffer','Copy-AtlasUsbFile','Get-AtlasUsbDeviceHash','Test-AtlasUsbCopy','Get-AtlasUsbParentPath','Assert-AtlasUsbVolume','Get-AtlasUsbVolumeId','Get-AtlasUsbTargetRoot','Format-AtlasUsb','Get-AtlasUsbEjectTarget','Get-AtlasUsbMediaInfo','Mount-AtlasUsbSource','Get-AtlasUsbSourceRoot','Get-AtlasUsbSourcePlan','Invoke-AtlasUsbCheck','Invoke-AtlasUsbEject')) {
+    foreach ($name in @('Fail','Read-AtlasUsbRequest','Get-AtlasUsbIdentity','Test-AtlasUsbCandidate','Test-AtlasUsbDisk','Assert-AtlasUsbIdentity','Assert-AtlasUsbPaths','Assert-AtlasUsbContinue','Write-AtlasUsbProgress','Write-AtlasUsbFileBuffer','Copy-AtlasUsbFile','Get-AtlasUsbDeviceHash','Test-AtlasUsbCopy','Get-AtlasUsbParentPath','Assert-AtlasUsbVolume','Get-AtlasUsbVolumeId','Get-AtlasUsbTargetRoot','Format-AtlasUsb','Get-AtlasUsbEjectTarget','Get-AtlasUsbMediaInfo','Mount-AtlasUsbSource','Get-AtlasUsbSourceRoot','Get-AtlasUsbSourcePlan','Find-AtlasUsbWorkFolder','New-AtlasUsbWorkFolder','Lock-AtlasUsbWorkFolder','Test-AtlasUsbWorkFolder','Remove-AtlasUsbLeftover','Invoke-AtlasUsbCheck','Invoke-AtlasUsbEject')) {
         $node = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
         . ([scriptblock]::Create($node.Extent.Text))
     }
@@ -435,6 +435,7 @@ Describe 'USB destination safety' {
             }
             Mock Get-FileHash { [pscustomobject]@{ Hash='HASH' } }
             Mock Format-AtlasUsb { [pscustomobject]@{ DriveLetter='Z'; UniqueId=$script:Root } }
+            Mock Remove-AtlasUsbLeftover { }
             Mock Assert-AtlasUsbVolume { }
             Mock Copy-AtlasUsbFile { $script:Destinations.Add($Destination) }
             $script:Order = [Collections.Generic.List[string]]::new()
@@ -502,6 +503,23 @@ Describe 'USB destination safety' {
             }
             Should -Invoke Split-WindowsImage -Times 1 -Exactly -ParameterFilter { $ImagePath -eq (Join-Path $script:Job 'split\install.wim') -and $CheckIntegrity }
         }
+        It 'splits in the folder the plan found on another drive, and removes it' {
+            $script:RequestFile = Join-Path $script:Job 'usb-request.json'
+            $script:Operation = 'Write'
+            $script:Other = Join-Path $TestDrive 'other-drive'
+            $script:Wim = $script:MediaRoot + 'sources\install.wim'
+            Mock Get-AtlasUsbSourcePlan {
+                $wim = [pscustomobject]@{ source=$script:Wim; relative='sources\install.wim'; bytes=5GB; hash=$null }
+                [pscustomobject]@{ imagePath=$script:Wim; files=@($wim); large=@($wim); workFolder=$script:Other }
+            }
+            Mock New-AtlasUsbWorkFolder { [void][IO.Directory]::CreateDirectory($Path) }
+            Mock Lock-AtlasUsbWorkFolder { }
+            Mock Split-WindowsImage { }
+            (@(Invoke-AtlasUsbWorker) -join "`n") | Should -Match '"verified":true'
+            Should -Invoke New-AtlasUsbWorkFolder -Times 1 -Exactly -ParameterFilter { $Path -eq $script:Other }
+            Should -Invoke Split-WindowsImage -Times 1 -Exactly -ParameterFilter { $ImagePath -eq (Join-Path $script:Other 'install.wim') }
+            Test-Path -LiteralPath $script:Other | Should -BeFalse
+        }
         It 'keeps the outcome when the split folder cannot be removed' {
             $script:RequestFile = Join-Path $script:Job 'usb-request.json'
             $script:Operation = 'Write'
@@ -515,6 +533,72 @@ Describe 'USB destination safety' {
             { Invoke-AtlasUsbWorker } | Should -Throw 'USB verification failed: setup.exe'
             Should -Invoke Remove-Item -Times 2 -Exactly -ParameterFilter { $LiteralPath -eq $script:Split }
         }
+    }
+}
+
+Describe 'USB working folder' {
+    BeforeAll {
+        function Get-Volume { param($DriveLetter) $null = $DriveLetter }
+        function Get-Partition { param($DriveLetter) $null = $DriveLetter }
+        function Get-Disk { param([Parameter(ValueFromPipeline)]$InputObject) process { $InputObject } }
+        function New-TestVolume($Letter, $Free, $Type = 'Fixed', $FileSystem = 'NTFS') {
+            [pscustomobject]@{ DriveLetter=[char]$Letter; DriveType=$Type; FileSystem=$FileSystem; SizeRemaining=[long]$Free }
+        }
+    }
+    BeforeEach {
+        $script:Volumes = @((New-TestVolume 'C' 8GB), (New-TestVolume 'E' 500GB), (New-TestVolume 'D' 100GB))
+        $script:UsbLetters = @()
+        Mock Get-Volume { if ($DriveLetter) { $script:Volumes | Where-Object { [string]$_.DriveLetter -eq $DriveLetter } } else { $script:Volumes } }
+        Mock Get-Partition { [pscustomobject]@{ BusType=$(if ($script:UsbLetters -contains [string]$DriveLetter) { 'USB' } else { 'SATA' }) } }
+    }
+    It 'keeps the job folder while its drive has the room' {
+        Find-AtlasUsbWorkFolder 8GB 'C:\Job' 'D:\Windows.iso' | Should -Be 'C:\Job\split'
+    }
+    It "takes the ISO's drive before a drive with more room" {
+        Find-AtlasUsbWorkFolder 20GB 'C:\Job' 'd:\Windows.iso' | Should -Match '^D:\\\.atlas-usb-[0-9a-f]{32}$'
+    }
+    It 'takes the drive with the most room when the ISO is on a full one' {
+        Find-AtlasUsbWorkFolder 20GB 'C:\Job' 'C:\Windows.iso' | Should -Match '^E:\\'
+    }
+    It 'never works on a USB disk' {
+        $script:UsbLetters = @('D')
+        Find-AtlasUsbWorkFolder 20GB 'C:\Job' 'D:\Windows.iso' | Should -Match '^E:\\'
+    }
+    It 'skips a virtual disk, whose file could be on the USB drive' {
+        Mock Get-Partition { [pscustomobject]@{ BusType=$(if ([string]$DriveLetter -eq 'D') { 'File Backed Virtual' } else { 'NVMe' }) } }
+        Find-AtlasUsbWorkFolder 20GB 'C:\Job' 'D:\Windows.iso' | Should -Match '^E:\\'
+    }
+    It 'finds nothing on removable, FAT32 or full drives' {
+        $script:Volumes = @((New-TestVolume 'C' 8GB), (New-TestVolume 'D' 100GB 'Removable'), (New-TestVolume 'E' 100GB 'Fixed' 'FAT32'), (New-TestVolume 'F' 10GB))
+        Find-AtlasUsbWorkFolder 20GB 'C:\Job' 'D:\Windows.iso' | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'USB working folder on another drive' {
+    It 'is created for SYSTEM and Administrators only, and cannot be moved while locked' {
+        $path = Join-Path $TestDrive ('.atlas-usb-' + [guid]::NewGuid().ToString('N'))
+        New-AtlasUsbWorkFolder $path
+        $acl = Get-Acl -LiteralPath $path
+        $acl.AreAccessRulesProtected | Should -BeTrue
+        $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value | Should -Be 'S-1-5-32-544'
+        @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value } | Sort-Object -Unique) |
+            Should -Be @('S-1-5-18', 'S-1-5-32-544')
+        $lock = Lock-AtlasUsbWorkFolder $path
+        try { { [IO.Directory]::Move($path, "$path-moved") } | Should -Throw }
+        finally { $lock.Dispose() }
+    }
+    It 'removes a folder an earlier write left behind, and nothing it did not make' {
+        $left = Join-Path $TestDrive ('.atlas-usb-' + ('a' * 32))
+        $planted = Join-Path $TestDrive ('.atlas-usb-' + ('b' * 32))
+        $other = Join-Path $TestDrive '.atlas-usb-notes'
+        New-AtlasUsbWorkFolder $left
+        [IO.File]::WriteAllText((Join-Path $left 'install.wim'), 'part')
+        [void][IO.Directory]::CreateDirectory($planted)
+        New-AtlasUsbWorkFolder $other
+        Remove-AtlasUsbLeftover -Roots $TestDrive
+        Test-Path -LiteralPath $left | Should -BeFalse
+        Test-Path -LiteralPath $planted | Should -BeTrue
+        Test-Path -LiteralPath $other | Should -BeTrue
     }
 }
 
@@ -532,6 +616,7 @@ Describe 'USB ISO check before a drive is chosen' {
         Mock Mount-AtlasUsbSource { [pscustomobject]@{ image='mounted'; owned=$script:Owned } }
         Mock Get-AtlasUsbSourceRoot { 'Z:\' }
         Mock Import-Module { }
+        Mock Remove-AtlasUsbLeftover { }
         Mock Get-AtlasUsbSourcePlan {
             [pscustomobject]@{
                 imagePath = 'Z:\sources\install.wim'

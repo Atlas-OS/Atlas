@@ -398,11 +398,84 @@ function Get-AtlasUsbSourceRoot {
     return (Get-AtlasIsoRoot -ImagePath $Mount.source -Disk $Mount.image -Owned:$Mount.owned)
 }
 
-# The files a write copies from the mounted ISO at $Root, and its install image.
-# Refuses media the writer can't put on FAT32, and an image too large to split in
-# the working space left.
+# Where a large install image is split: the job folder while its drive has $Needed
+# bytes free, otherwise a new folder on another internal drive, the ISO's own
+# first. Returns nothing when no drive has the room.
+function Find-AtlasUsbWorkFolder {
+    param([long]$Needed, [string]$JobFolder, [string]$Source)
+    if ((Get-Volume -DriveLetter $JobFolder.Substring(0,1)).SizeRemaining -ge $Needed) { return (Join-Path $JobFolder 'split') }
+    $sourceDrive = $Source.Substring(0,1)
+    $volumes = @(Get-Volume | Where-Object {
+        $_.DriveLetter -and [string]$_.DriveType -eq 'Fixed' -and @('NTFS', 'ReFS') -contains $_.FileSystem -and $_.SizeRemaining -ge $Needed
+    } | Sort-Object @{ Expression={ [string]$_.DriveLetter -ne $sourceDrive } }, @{ Expression='SizeRemaining'; Descending=$true })
+    foreach ($volume in $volumes) {
+        # No USB or virtual disk: an external disk can be the one about to be erased or
+        # be unplugged mid-write, and a virtual disk can be stored on that disk.
+        $disk = Get-Partition -DriveLetter $volume.DriveLetter -ErrorAction SilentlyContinue | Get-Disk -ErrorAction SilentlyContinue
+        if ($null -ne $disk -and @('ATA', 'SATA', 'NVMe', 'SAS', 'RAID') -contains [string]$disk.BusType) {
+            return ('{0}:\.atlas-usb-{1}' -f $volume.DriveLetter, [guid]::NewGuid().ToString('N'))
+        }
+    }
+}
+
+# A folder outside the protected job gets the job's protection: full control for
+# SYSTEM (S-1-5-18) and Administrators (S-1-5-32-544) only, set as it's created, so
+# nothing else can change the image parts before they're hashed and copied.
+function New-AtlasUsbWorkFolder {
+    param([string]$Path)
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')))
+    foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($sid)), 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+    }
+    [void][IO.Directory]::CreateDirectory($Path, $acl)
+}
+
+# Whether a folder is one New-AtlasUsbWorkFolder made: a real folder, closed to
+# inherited rules and owned by Administrators, which only an elevated process can set.
+function Test-AtlasUsbWorkFolder {
+    param([string]$Path)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    return ($acl.AreAccessRulesProtected -and $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544')
+}
+
+# Holds a file open in a work folder. Windows refuses to rename or delete a folder
+# with an open file in it, whatever the drive's root lets other accounts do.
+function Lock-AtlasUsbWorkFolder {
+    param([string]$Path)
+    $lock = [IO.File]::Open((Join-Path $Path 'lock'), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    # Nothing can rename the folder from here, so check it's still the one just made.
+    if (-not (Test-AtlasUsbWorkFolder $Path)) {
+        $lock.Dispose()
+        throw "The working folder was replaced: $Path"
+    }
+    return $lock
+}
+
+# Removes work folders that an earlier write left at the root of an internal drive,
+# for example after a power cut. The caller holds the writer lock, so none is in use.
+function Remove-AtlasUsbLeftover {
+    param([string[]]$Roots = @(Get-Volume -ErrorAction SilentlyContinue |
+        Where-Object { $_.DriveLetter -and [string]$_.DriveType -eq 'Fixed' } | ForEach-Object { "$($_.DriveLetter):\" }))
+    foreach ($root in $Roots) {
+        foreach ($item in @(Get-ChildItem -LiteralPath $root -Directory -Force -Filter '.atlas-usb-*' -ErrorAction SilentlyContinue)) {
+            if ($item.Name -cnotmatch '^\.atlas-usb-[0-9a-f]{32}$') { continue }
+            # A folder that can't be removed must not stop the check or the write.
+            try {
+                if (Test-AtlasUsbWorkFolder $item.FullName) { Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop }
+            } catch { [Console]::Error.WriteLine("Cleanup required: $($item.FullName). $_") }
+        }
+    }
+}
+
+# The files a write copies from the mounted ISO at $Root, its install image, and
+# where to split that image when it's too large. Refuses media the writer can't
+# put on FAT32, and an image too large to split in the working space left.
 function Get-AtlasUsbSourcePlan {
-    param([string]$Root, [int[]]$SupportedBuilds)
+    param([string]$Root, [int[]]$SupportedBuilds, [string]$Source)
     $mediaInfo = Get-AtlasUsbMediaInfo $Root $SupportedBuilds
     $files = @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force | ForEach-Object {
         if (($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Fail 'iso-unsupported' 'The ISO contains a linked file.' }
@@ -410,14 +483,15 @@ function Get-AtlasUsbSourcePlan {
     })
     $large = @($files | Where-Object { $_.bytes -ge 4GB })
     foreach ($file in $large) { if ($file.source -ine $mediaInfo.imagePath) { Fail 'iso-unsupported' "This file exceeds the FAT32 limit: $($file.relative)" } }
+    $workFolder = $null
     if ($large.Count -gt 0) {
-        $workVolume = Get-Volume -DriveLetter $PSScriptRoot.Substring(0,1)
         # The working WIM and its split parts, with room for an ESD export, which
         # comes out larger than its source.
         $needed = [long]$large[0].bytes * 3 + 2GB
-        if ($workVolume.SizeRemaining -lt $needed) { Fail 'working-space' 'There is not enough working space to prepare the Windows image.' }
+        $workFolder = Find-AtlasUsbWorkFolder $needed $PSScriptRoot $Source
+        if (-not $workFolder) { Fail 'working-space' 'There is not enough working space to prepare the Windows image.' }
     }
-    return [pscustomobject]@{ imagePath=$mediaInfo.imagePath; files=$files; large=$large }
+    return [pscustomobject]@{ imagePath=$mediaInfo.imagePath; files=$files; large=$large; workFolder=$workFolder }
 }
 
 # What a write would refuse about the source, found before a drive is chosen, so
@@ -433,7 +507,9 @@ function Invoke-AtlasUsbCheck {
         $mount = Mount-AtlasUsbSource $source
         $root = Get-AtlasUsbSourceRoot $mount
         Import-Module Dism
-        $plan = Get-AtlasUsbSourcePlan $root @($Request.supportedBuilds)
+        # Before the space is counted, so a leftover can't make the check fail.
+        Remove-AtlasUsbLeftover
+        $plan = Get-AtlasUsbSourcePlan $root @($Request.supportedBuilds) $source
         # A split image's parts hold what the image does. An ESD exported to a WIM
         # comes out larger, so for one the write checks the fit again before erasing.
         $bytes = [long](($plan.files | Measure-Object bytes -Sum).Sum)
@@ -496,19 +572,29 @@ function Invoke-AtlasUsbWorker {
     if ([IO.Path]::GetExtension($source) -ine '.iso') { Fail 'iso-unsupported' 'Select a Windows installation ISO.' }
     $sourceLock = [IO.File]::Open($source,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
     $mount = $null
+    $scratch = Join-Path $PSScriptRoot 'split'
+    $lock = $null
     try {
         Write-AtlasUsbProgress 'prepare'
         Assert-AtlasUsbContinue
         $mount = Mount-AtlasUsbSource $source
         $root = Get-AtlasUsbSourceRoot $mount
         Import-Module Dism
-        $plan = Get-AtlasUsbSourcePlan $root @($request.supportedBuilds)
+        Remove-AtlasUsbLeftover
+        $plan = Get-AtlasUsbSourcePlan $root @($request.supportedBuilds) $source
         $images = @($plan.imagePath)
         $files = @($plan.files)
         $large = @($plan.large)
         if ($large.Count -gt 0) {
-            $scratch = Join-Path $PSScriptRoot 'split'
-            [void][IO.Directory]::CreateDirectory($scratch)
+            if ($plan.workFolder -and $plan.workFolder -ne $scratch) {
+                New-AtlasUsbWorkFolder $plan.workFolder
+                # The cleanup below removes $scratch, so it changes only once the folder is locked.
+                $lock = Lock-AtlasUsbWorkFolder $plan.workFolder
+                $scratch = $plan.workFolder
+                [Console]::Error.WriteLine("Not enough space beside the job, so the image is split in $scratch.")
+            } else {
+                [void][IO.Directory]::CreateDirectory($scratch)
+            }
             $wim = $images[0]
             if ([IO.Path]::GetExtension($wim) -ieq '.esd') {
                 $wim = Join-Path $scratch 'install.wim'
@@ -577,11 +663,12 @@ function Invoke-AtlasUsbWorker {
         $sourceLock.Dispose()
         # Remove only the split scratch folder; logs and manifest.json stay in the job.
         # A file still held open must not fail a verified write or replace the error
-        # in flight: the app prunes old jobs later.
-        $scratchPath = Join-Path $PSScriptRoot 'split'
-        if (Test-Path -LiteralPath $scratchPath) {
-            try { Remove-Item -LiteralPath $scratchPath -Recurse -Force -ErrorAction Stop }
-            catch { [Console]::Error.WriteLine("Cleanup required: $scratchPath. $_") }
+        # in flight: the app prunes old jobs later, and the next check or write
+        # removes a folder left on another drive.
+        if ($null -ne $lock) { $lock.Dispose() }
+        if (Test-Path -LiteralPath $scratch) {
+            try { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction Stop }
+            catch { [Console]::Error.WriteLine("Cleanup required: $scratch. $_") }
         }
     }
 }

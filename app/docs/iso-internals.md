@@ -76,7 +76,7 @@ The worker has four operations: **List**, **Check**, **Write** and **Eject**.
 | --- | --- |
 | Listing | Lists every USB disk that passes the rules below except the smallest size, and marks those under 8 GiB as too small, so the page can show why they can't be used. |
 | Refused disks | Refuses boot, system, offline and read-only disks, disks without identifiers, and disks that hold the worker's ISO, app or working files. |
-| Checking | Reads the source ISO before a drive is chosen: the same media, path and working-space rules a write applies, and the bytes a write copies. It changes nothing. |
+| Checking | Reads the source ISO before a drive is chosen: the same media, path and working-space rules a write applies, and the bytes a write copies. It changes nothing but removing a leftover working folder. |
 | Before erasing | Locks the source against replacement and checks the source, space and capacity again, with typed failures so the app can say what to change and that the drive wasn't touched. |
 | Identity | Checks disk number, hardware path, serial, model, capacity and unique ID just before each destructive operation. |
 | Copying | Rechecks disk and volume identity, rejecting unplugged or replaced devices and reused drive letters. |
@@ -90,6 +90,7 @@ The worker has four operations: **List**, **Check**, **Write** and **Eject**.
 - A check that finds the mutex taken reports `busy` without reading the ISO, and the page checks again a few seconds later; a write or eject that finds it taken stops before changing anything.
   Lists change nothing, so they run alongside any of them.
 - The worker splits a large `install.wim` with DISM's integrity-checked split into `sources\install*.swm` parts of up to 3,800 MiB, which stay under FAT32's 4 GiB file limit.
+- The split needs three times the image's size plus 2 GiB, in the job folder on the Windows drive. Without that room, the worker splits in a new `.atlas-usb-<id>` folder at the root of another NTFS or ReFS drive on an ATA, SATA, NVMe, SAS or RAID bus, the ISO's first, never a USB or virtual disk. Only SYSTEM and Administrators can use the folder, a file held open in it stops anything renaming it, and the worker removes it when the write ends. After a crash or a power cut, the next check or write removes it.
 - A large `install.esd` is first exported, with every edition, to a WIM, with `dism.exe` where the DISM module can't run, as for [ISO editions](#iso-build). That WIM comes out larger than the ESD, so a check's byte count is a lower bound for such an ISO, and the write's own capacity check before erasing decides.
 - The partition is at most 32 GB (decimal), because Windows formats FAT32 only up to that size. The page applies the worker's partition rule to the check's byte count to mark drives too small for the ISO; a test keeps the two in step.
 - Ejecting uses `CM_Request_Device_EjectW`. Windows refuses while a file on the drive is open, often briefly, such as a scan of the files just written, so the worker tries five times, two seconds apart.
