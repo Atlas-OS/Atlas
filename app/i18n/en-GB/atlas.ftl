@@ -1438,8 +1438,8 @@ usb-iso-checking = Checking the ISO…
 usb-iso-not-usable = Atlas can't make a USB drive from this ISO. Use an ISO created by Atlas, or a Windows 11 ISO from Microsoft for a version Atlas supports.
 # A linked folder points to another place (a junction or symbolic link).
 usb-iso-location = The ISO or Atlas Manager is on a network location or in a linked folder. Move it to a folder on this PC, such as Downloads.
-# Splitting a large Windows image needs room on the drive Windows is on. Atlas checks again every 30 seconds.
-usb-working-space = There isn't enough free space on the Windows drive to prepare this ISO. Free up some space, and Atlas checks again by itself.
+# Splitting a large Windows image needs room on an internal drive. Atlas checks again every 30 seconds.
+usb-working-space = There isn't enough free space to prepare this ISO. Free up some space on the Windows drive or another internal drive, and Atlas checks again by itself.
 # The ISO couldn't be read for another reason, such as a damaged file.
 usb-iso-unreadable = Atlas couldn't read this ISO. Try again, or use another ISO.
 # Opens the Storage page of Windows Settings, where space can be freed.
