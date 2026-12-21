@@ -2720,6 +2720,8 @@ function Invoke-PreparationStoreProcess([string]$FilePath, [string]$Arguments, [
     if ($Arguments) { $start.ArgumentList = $Arguments }
     if ($Hidden) { $start.WindowStyle = 'Hidden' }
     $process = Start-Process @start
+    # Windows PowerShell loses the exit code of a quick process unless the handle is held.
+    $null = $process.Handle
     $deadline = [DateTime]::UtcNow.AddMinutes($Minutes)
     while (-not $process.WaitForExit(2000)) {
         Assert-PreparationContinue
