@@ -164,6 +164,7 @@ fn main() {
         .then(|| std::thread::spawn(move || settle_and_clear(clear_resume, clear_completion, launched_at)));
 
     application(false).with_assets(assets::Assets).run(move |cx: &mut App| {
+        theme::init_icon_font(cx);
         cx.bind_keys(ui::key_bindings());
         // Prompts are Fluent ContentDialogs over the window, in its theme.
         cx.set_prompt_builder(ui::content_dialog::build);

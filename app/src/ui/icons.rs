@@ -1,10 +1,11 @@
 //! Segoe Fluent Icons glyphs, the same font Windows 11 shell surfaces use.
+//! Windows 10 has Segoe MDL2 Assets instead, with the same code points.
 
 use gpui::{App, Div, IntoElement, ParentElement, Pixels, Rems, RenderOnce, Styled, Window, div, px};
 
 use super::Typography;
 use super::typography::{cap_center_offset, ink_centred};
-use crate::theme::FONT_ICONS;
+use crate::theme::icon_font;
 
 /// The Segoe Fluent glyphs the app draws.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,7 +118,7 @@ fn icon_with_offset(icon: Icon, size: f32, text_offset: Pixels) -> Div {
         .items_center()
         .justify_center()
         .size(px(size))
-        .font_family(FONT_ICONS)
+        .font_family(icon_font())
         .font_weight(gpui::FontWeight::NORMAL)
         .text_size(px(size))
         .line_height(px(size))
