@@ -986,12 +986,18 @@ impl IsoPage {
         if self.preview.is_some() {
             return;
         }
-        self.destination = match (&self.output, &self.image) {
+        self.destination =
+            self.destination_request().map(|(output, needed)| iso::destination(&output, needed));
+    }
+
+    /// The new ISO's path and the space it needs, which [`iso::destination`] checks.
+    fn destination_request(&self) -> Option<(PathBuf, u64)> {
+        match (&self.output, &self.image) {
             (Some(output), Some(image)) => {
-                Some(iso::destination(output, iso::space_needed(image.bytes, self.package_bytes)))
+                Some((output.clone(), iso::space_needed(image.bytes, self.package_bytes)))
             }
             _ => None,
-        };
+        }
     }
 
     /// Whether the Create step shows a destination without the space the build needs.
@@ -1011,11 +1017,33 @@ impl IsoPage {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(SPACE_RECHECK).await;
-                let watching = this.update(cx, |this, cx| {
-                    if this.short_of_space() && !this.model.read(cx).iso_busy {
-                        this.check_destination();
-                        cx.notify();
-                    }
+                // Reading the volume can stall on a sleeping drive or a slow
+                // network share, so it never runs on the window's thread.
+                let request = this.update(cx, |this, cx| {
+                    (this.short_of_space() && !this.model.read(cx).iso_busy)
+                        .then(|| this.destination_request())
+                        .flatten()
+                });
+                if let Ok(Some((output, needed))) = request {
+                    let asked = (output.clone(), needed);
+                    let read = cx
+                        .background_executor()
+                        .spawn(async move { iso::destination(&output, needed) })
+                        .await;
+                    // The step or the choices may have changed while the volume was read.
+                    this.update(cx, |this, cx| {
+                        if this.short_of_space()
+                            && !this.model.read(cx).iso_busy
+                            && this.preview.is_none()
+                            && this.destination_request().as_ref() == Some(&asked)
+                        {
+                            this.destination = Some(read);
+                            cx.notify();
+                        }
+                    })
+                    .ok();
+                }
+                let watching = this.update(cx, |this, _| {
                     this.destination_watched = this.short_of_space();
                     this.destination_watched
                 });
