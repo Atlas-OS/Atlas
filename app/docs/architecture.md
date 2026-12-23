@@ -5,7 +5,7 @@ It's for contributors who change the app's code.
 
 ## Framework
 
-Atlas Manager is written in Rust on [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), Zed's GPU-accelerated UI framework.
+Atlas Manager is written in Rust on [GPUI](https://github.com/zed-industries/gpui), Zed's GPU-accelerated UI framework.
 It's pinned to the `gpui-pre` crates.io snapshot and uses no component library.
 `src/ui` draws Windows 11 Fluent controls (Mica, Segoe UI Variable, Segoe Fluent Icons and WinUI colour tokens), so the window looks native and has Windows' accessible roles, names and keyboard behaviour ([accessibility](accessibility.md)).
 
