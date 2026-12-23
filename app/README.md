@@ -65,7 +65,7 @@ The script writes `target/x86_64-pc-windows-msvc/release/AtlasManager.exe`.
   **Export diagnostics** saves a ZIP for a bug report, and **Send a report** sends a message privately to the Atlas team.
 
 The app follows the Windows display language, with English as the source and preview translations in other languages.
-It's written in Rust on [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui), Zed's GPU-accelerated UI framework, and draws its own Windows 11 Fluent controls.
+It's written in Rust on [GPUI](https://github.com/zed-industries/gpui), Zed's GPU-accelerated UI framework, and draws its own Windows 11 Fluent controls.
 
 ## Documentation
 
